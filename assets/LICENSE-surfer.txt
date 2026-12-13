@@ -1,0 +1,6 @@
+Human base mesh with editable 53-bone rig
+Source: https://www.innerscene.com/tools/library/3d-parts/human-base-mesh-with-editable-53-bone-rig-8e7c8ab1
+Creator: Innerscene, based on MakeHuman/MPFB assets
+License: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+The original GLB is embedded as base64 in surfer-model.js for static preview
+compatibility. The game applies its own wetsuit coloring and procedural pose.

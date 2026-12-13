@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#093d4a">
+  <title>BLUE HOUR — A free surf</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/three.min.js" defer></script>
+  <script src="vendor/GLTFLoader.js" defer></script>
+  <script src="assets/surfer-model.js" defer></script>
+  <script src="lens.js" defer></script>
+  <script src="boards.js" defer></script>
+  <script src="locations.js" defer></script>
+  <script src="progress.js" defer></script>
+  <script src="renderer.js" defer></script>
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <canvas id="ocean" aria-label="Surfing game"></canvas>
+  <div id="underwater" aria-hidden="true"></div>
+  <div id="lensDrops" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+  <div id="hud" class="hud" hidden>
+    <span id="fpsCounter" class="fps-counter" hidden></span>
+    <header>
+      <div class="wordmark"><span class="logo">≈</span> BLUE HOUR <small>FREE SURF</small></div>
+      <div class="header-actions">
+        <button id="menuButton" class="help-button" aria-label="Main menu">☰</button>
+        <button id="replayButton" class="help-button" aria-label="Replay last 15 seconds">▶</button>
+        <button id="settingsButton" class="help-button" aria-label="Settings" aria-controls="settings">⚙</button>
+        <button id="helpButton" class="help-button" aria-label="Show controls">?</button>
+      </div>
+      <section id="replayControls" class="replay-controls" aria-label="Replay controls" hidden>
+        <strong>REPLAY · ½ SPEED</strong>
+        <span id="replayTime"></span>
+        <label>Camera <select id="replayCamera"><option value="behind">Behind</option><option value="side">Side</option><option value="tube">Tube</option></select></label>
+        <button id="replayPause">PAUSE</button><button id="replayHideHud">HIDE HUD</button><button id="replayClose">EXIT</button>
+      </section>
+    </header>
+    <div class="location"><span class="eyebrow">YOU ARE HERE</span><strong>THE OUTSIDE</strong><span>Pacific Ocean · Open water</span></div>
+    <div class="conditions"><span class="eyebrow">TODAY'S CONDITIONS</span><strong>BIG <span>✦</span> CLEAN</strong><span>Long period swell</span></div>
+    <aside id="waveGuide" class="wave-guide" aria-label="Incoming wave guide">
+      <div class="guide-top"><span>LIVE · LOOKING OUT TO SEA</span><span class="live-dot"></span></div>
+      <canvas id="wavePreview" width="220" height="100" aria-label="View of the approaching waves"></canvas>
+      <div class="guide-content">
+        <div class="guide-label"><span id="guideHeading">INCOMING WAVE</span><strong id="waveDistance">—</strong></div>
+        <div class="wave-progress"><span id="waveProgress"></span><i>▲</i></div>
+        <strong id="waveInstruction">Hold W to paddle toward shore</strong>
+        <small id="waveDetail">The wave is approaching from behind</small>
+      </div>
+    </aside>
+    <aside id="pocketGuide" class="wave-guide pocket-guide" aria-label="Barrel position" hidden>
+      <div class="guide-top"><span>READ THE WAVE</span><span class="live-dot"></span></div>
+      <div class="guide-content">
+        <div class="guide-label"><span>YOUR LINE</span><strong id="pocketDistance">—</strong></div>
+        <div class="face-meter"><span>TOP</span><div><i id="faceIndicator"></i></div><span>BOTTOM</span></div>
+        <div class="balance-label"><span>BALANCE</span><strong id="balanceText">100%</strong></div>
+        <div class="balance-track" role="progressbar" aria-label="Surfer balance" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="balanceMeter"><div id="balanceFill"></div></div>
+        <small id="balanceDetail">Stable</small>
+        <strong id="pocketInstruction">W accelerate · S brake · Shift tuck</strong>
+        <small id="pocketDetail">Steer to change your line on the wave</small>
+      </div>
+    </aside>
+    <aside id="speedometer" class="speedometer" hidden>
+      <div><span class="eyebrow">SPEED</span><strong id="speedText">0 km/h</strong></div>
+      <div id="speedMeter" class="speed-track" role="progressbar" aria-label="Speed relative to board limit in the water" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="speedFill"></div></div>
+      <small>BOARD LIMIT · RELATIVE TO WAVE</small>
+    </aside>
+    <aside id="practiceHud" class="practice-hud" hidden><strong id="practiceText"></strong><button id="practiceRepeat">REPEAT</button><button id="practiceClose">END</button></aside>
+    <aside id="heatHud" class="heat-hud" hidden><strong id="heatText"></strong></aside>
+    <div class="center-message" id="centerMessage" aria-live="polite"></div>
+    <div class="bottom">
+      <div class="mode"><span id="modeIcon">〰</span><div><span class="eyebrow">YOUR SESSION</span><strong id="modeText">PADDLING</strong><span id="hint">Hold W to paddle</span></div></div>
+      <div class="meter"><div><span class="eyebrow">WAVE ENERGY</span><span id="energyText">0%</span></div><div class="meter-track"><div id="energyFill"></div></div></div>
+      <div class="score"><span class="eyebrow">SESSION SCORE</span><strong id="score">0</strong><span id="lastTrick">Make it your own.</span></div>
+    </div>
+  </div>
+
+  <section id="intro" class="overlay">
+    <div class="intro-card">
+      <div class="card-top"><span class="logo">≈</span><span>AN ENDLESS SURF SESSION</span><span>01 / 01</span></div>
+      <div class="intro-content">
+        <p class="eyebrow accent">NO LINEUP. NO LIMITS.</p>
+        <h1>Find your<br><em>own line.</em></h1>
+        <p class="description">Paddle out, feel the swell, and find your flow. The ocean is yours to explore.</p>
+        <button id="startButton" class="primary">FREE SURF <span>↗</span></button>
+        <button id="heatButton" class="secondary-button">SOLO HEAT</button>
+        <label for="practiceChoice">Training</label>
+        <select id="practiceChoice"><option value="catch">Catch a wave</option><option value="pump">Pumping</option><option value="bottom">Bottom turn</option><option value="cutback">Cutback</option><option value="snap">Snap</option><option value="air">Aerial takeoff</option><option value="land">Landing</option><option value="barrel">Barrel</option><option value="dive">Duck dive</option></select>
+        <button id="practiceButton" class="secondary-button">TRAIN</button>
+        <button id="boardsButton" class="secondary-button">BOARDS</button>
+        <button id="locationsButton" class="secondary-button">LOCATIONS</button>
+        <button id="progressButton" class="secondary-button">PROGRESSION</button>
+        <button id="challengesButton" class="secondary-button">CHALLENGES</button>
+        <button id="settingsIntroButton" class="secondary-button">SETTINGS</button>
+      </div>
+      <div class="card-footer"><span>THIRD PERSON SURF EXPERIENCE</span><span>BEST WITH KEYBOARD + MOUSE</span></div>
+    </div>
+    <div class="controls-card">
+      <div class="controls-heading"><div><span class="eyebrow">BEFORE YOU GO</span><h2>Read the water.</h2></div><span class="page-no">01—07</span></div>
+      <div class="controls-list">
+        <div><span><kbd>W</kbd></span><p><strong>Paddle</strong><small>Hold to build speed and catch a swell</small></p></div>
+        <div><span><kbd>D</kbd><kbd>A</kbd></span><p><strong>Steer</strong><small>D turns left · A turns right</small></p></div>
+        <div><span><kbd>SPACE</kbd></span><p><strong>Pop up</strong><small>Paddle shoreward as a wave reaches you</small></p></div>
+        <div><span><kbd>W</kbd><kbd>S</kbd></span><p><strong>Control speed</strong><small>W accelerates · S brakes, even while W is held</small></p></div>
+        <div><span><kbd>SHIFT</kbd></span><p><strong>Duck dive / tuck</strong><small>Hold early to dive while paddling; crouch while riding</small></p></div>
+        <div><span>↗</span><p><strong>Express yourself</strong><small>Build speed and turn naturally to perform manoeuvres</small></p></div>
+        <div><span><kbd>B</kbd><kbd>V</kbd><kbd>R</kbd></span><p><strong>Camera / lineup</strong><small>B looks back · V changes view · R returns to the lineup</small></p></div>
+      </div>
+      <p class="tip"><span>✳</span> Steer away from the breaking foam along the wave. Your direction and speed determine your line; hold Shift to tuck. Ease off sharp turns to recover balance.</p>
+    </div>
+  </section>
+  <section id="help" class="help-overlay" hidden>
+    <div>
+      <span class="eyebrow accent">FIELD NOTES</span>
+      <h2>Find your flow.</h2>
+      <p><kbd>W</kbd> paddle / accelerate · <kbd>S</kbd> brake · <kbd>D</kbd> left · <kbd>A</kbd> right · <kbd>SPACE</kbd> pop up · <kbd>SHIFT</kbd> duck dive / tuck</p>
+      <p>Manoeuvres happen naturally: climb, descend to build speed, then climb quickly towards the crest to launch an air.</p>
+      <p>Steer your board across the wave to climb or descend; speed and direction control your line. Hold <kbd>SHIFT</kbd> to tuck under the lip.</p>
+      <p>Link gentle climbs and descents on the face to pump for speed. Stay on the wave and let your legs extend as you descend.</p>
+      <p>While paddling, hold <kbd>SHIFT</kbd> before a wave reaches you and release it to resurface. A wave caught without enough depth pushes you back.</p>
+      <p>Watch the balance meter. Ease off sharp turns and tuck to recover; hard landings reduce stability.</p>
+      <p>The whitewater follows you along the wave. Steer away from it to stay ahead; after a wipeout, paddle back out before using <kbd>R</kbd>.</p>
+      <p><kbd>B</kbd> look back · <kbd>V</kbd> switch camera · <kbd>G</kbd> camera droplets · <kbd>←</kbd> <kbd>→</kbd> look around · <kbd>R</kbd> returns to the lineup.</p>
+      <button id="closeHelp" class="primary">BACK TO THE WATER <span>↗</span></button>
+    </div>
+  </section>
+  <section id="settings" class="help-overlay settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+    <div>
+      <span class="eyebrow accent">SETTINGS</span>
+      <h2 id="settingsTitle">Tune your ride.</h2>
+      <label for="sensitivity">Steering sensitivity</label>
+      <select id="sensitivity" aria-describedby="sensitivityDescription">
+        <option value="normal">Normal</option>
+        <option value="fast" selected>Fast</option>
+        <option value="pro">Pro</option>
+      </select>
+      <p id="sensitivityDescription">Fast gives you a more direct, responsive turn.</p>
+      <label for="graphicsQuality">Graphics quality</label>
+      <select id="graphicsQuality"><option value="auto">Automatic</option><option value="low">Low</option><option value="high">High</option></select>
+      <label for="cameraPreference">Camera</label>
+      <select id="cameraPreference"><option value="third">Third person</option><option value="first">First person</option></select>
+      <label for="volume">Ocean volume</label><input id="volume" type="range" min="0" max="1" step=".05" value=".25">
+      <label class="toggle-setting"><input id="soundEffects" type="checkbox" checked> Sound effects</label>
+      <label class="toggle-setting"><input id="showFps" type="checkbox"> Show FPS</label>
+      <label class="toggle-setting"><input id="cameraDrops" type="checkbox" checked> Camera droplets (G)</label>
+      <small id="settingsStatus" role="status"></small>
+      <button id="closeSettings" class="primary">BACK TO THE WATER <span>↗</span></button>
+    </div>
+  </section>
+  <section id="boardMenu" class="help-overlay board-overlay" role="dialog" aria-modal="true" aria-labelledby="boardTitle" hidden>
+    <div>
+      <span class="eyebrow accent">YOUR EQUIPMENT</span><h2 id="boardTitle">Shape your ride.</h2>
+      <canvas id="boardPreview" width="360" height="200" aria-label="Rotatable board preview"></canvas>
+      <small>Drag the board to rotate it.</small>
+      <div class="board-fields">
+        <label>Board <select id="boardType"><option value="shortboard">Shortboard</option><option value="stepup">Step-up</option><option value="gun">Gun</option><option value="fish">Fish</option></select></label>
+        <label>Primary <input type="color" id="boardPrimary"></label>
+        <label>Secondary <input type="color" id="boardSecondary"></label>
+        <label>Fins <input type="color" id="boardFins"></label>
+        <label>Pattern <select id="boardPattern"><option value="stripe">Stripe</option><option value="solid">Solid</option><option value="bands">Bands</option></select></label>
+        <label>Finish <select id="boardFinish"><option value="gloss">Gloss</option><option value="matte">Matte</option></select></label>
+        <label>Deck <select id="boardDeck"><option value="pad">Traction pad</option><option value="plain">Plain</option></select></label>
+        <label>Graphic <select id="boardDecor"><option value="none">None</option><option value="sun">Sun</option><option value="star">Star</option></select></label>
+        <label>Wetsuit <input type="color" id="suitColor"></label>
+        <label>Suit panels <input type="color" id="suitPanel"></label>
+      </div>
+      <p id="boardStats"></p><small id="boardStatus" role="status"></small>
+      <button id="equipBoard" class="primary">EQUIP <span>↗</span></button>
+      <button id="closeBoard" class="secondary-button">CANCEL</button>
+    </div>
+  </section>
+  <section id="progressMenu" class="help-overlay" role="dialog" aria-modal="true" aria-labelledby="progressTitle" hidden>
+    <div>
+      <span class="eyebrow accent">YOUR JOURNEY</span><h2 id="progressTitle">Progression.</h2>
+      <strong id="levelText"></strong><p id="xpText"></p><progress id="xpProgress"></progress>
+      <p id="unlocksText"></p><p id="recordsText"></p>
+      <h3>Challenges</h3><ul id="challengeList"></ul>
+      <small id="progressStatus" role="status"></small><br>
+      <button id="closeProgress" class="primary">BACK <span>↗</span></button>
+    </div>
+  </section>
+  <section id="locationMenu" class="help-overlay settings-overlay" role="dialog" aria-modal="true" aria-labelledby="locationTitle" hidden>
+    <div>
+      <span class="eyebrow accent">EXPLORE</span><h2 id="locationTitle">Choose a break.</h2>
+      <label for="locationChoice">Surf location</label>
+      <select id="locationChoice"><option value="teahupoo">Teahupo'o, Tahiti</option><option value="pipeline">Pipeline, Hawaii</option><option value="jbay">Jeffreys Bay, South Africa</option><option value="nazare">Nazaré, Portugal</option><option value="ranch">Surf Ranch</option></select>
+      <label for="waveSeed">Wave seed</label><input id="waveSeed" type="number" min="0" max="999999" value="1109">
+      <p id="locationDescription"></p><small id="locationStatus" role="status"></small><br>
+      <button id="equipLocation" class="primary">SURF HERE <span>↗</span></button>
+      <button id="closeLocation" class="secondary-button">CANCEL</button>
+    </div>
+  </section>
+</body>
+</html>
