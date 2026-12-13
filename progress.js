@@ -2,6 +2,7 @@
 
 const PROGRESS_KEY = "blue-hour-progress-v1";
 const BOARD_LEVELS = { shortboard: 1, stepup: 5, fish: 10, gun: 15 };
+const POINTS_PER_BLUE_COIN = 10;
 const CHALLENGES = {
   tube: { label: "Ride a barrel for 5 seconds", xp: 100 },
   snaps: { label: "Land three snaps in one session", xp: 100 },
@@ -20,7 +21,8 @@ function levelForXP(xp) {
   return level;
 }
 function createProgress() {
-  let data = { version: 1, xp: 0, records: { score: 0, barrel: 0 }, completed: [] };
+  const freshEconomy = () => ({ scorePoints: 0, owned: ["beginner"], equipped: null, events: [] });
+  let data = { version: 1, xp: 0, records: { score: 0, barrel: 0 }, completed: [], economy: freshEconomy() };
   let warning = "";
   try {
     const raw = localStorage.getItem(PROGRESS_KEY);
@@ -31,9 +33,29 @@ function createProgress() {
         || !Number.isFinite(saved.records.barrel) || saved.records.barrel < 0 || !Array.isArray(saved.completed)) {
         throw new Error("Invalid progress data");
       }
+      let economy = freshEconomy();
+      if (saved.economy !== undefined) {
+        const e = saved.economy;
+        if (!e || !Number.isSafeInteger(e.scorePoints) || e.scorePoints < 0
+          || !Array.isArray(e.owned) || !e.owned.includes("beginner")
+          || new Set(e.owned).size !== e.owned.length
+          || !e.owned.every(id => Object.prototype.hasOwnProperty.call(SHOP_BOARDS, id))
+          || !(e.equipped === null || e.owned.includes(e.equipped))
+          || !Array.isArray(e.events) || !e.events.every(event => event && typeof event.id === "string"
+            && event.id.length > 0 && event.id.length <= 100 && Number.isSafeInteger(event.points) && event.points > 0)
+          || new Set(e.events.map(event => event.id)).size !== e.events.length
+          || e.events.reduce((sum, event) => sum + event.points, 0) !== e.scorePoints
+          || e.owned.reduce((sum, id) => sum + SHOP_BOARDS[id].price, 0) > Math.floor(e.scorePoints / POINTS_PER_BLUE_COIN)) {
+          console.warn("Invalid economy data; resetting Blue Coins");
+          warning = "Blue Coins data was invalid and has been reset.";
+        } else {
+          economy = { scorePoints: e.scorePoints, owned: [...e.owned], equipped: e.equipped,
+            events: e.events.map(event => ({ id: event.id, points: event.points })) };
+        }
+      }
       data = { version: 1, xp: Math.min(1e8, Math.floor(saved.xp)),
         records: { score: Math.min(1e9, saved.records.score), barrel: Math.min(1e6, saved.records.barrel) },
-        completed: [...new Set(saved.completed.filter(id => Object.prototype.hasOwnProperty.call(CHALLENGES, id)))] };
+        completed: [...new Set(saved.completed.filter(id => Object.prototype.hasOwnProperty.call(CHALLENGES, id)))], economy };
     }
   } catch (error) {
     console.warn("Unable to load progress; starting a new profile", error);
@@ -76,6 +98,32 @@ function createProgress() {
     save();
   }
   function cleanRide() { data.xp += 25; complete("clean"); save(); }
-  return { catchWave, trick, barrel, cleanRide, get data() { return data; },
+  function balance() {
+    return Math.floor(data.economy.scorePoints / POINTS_PER_BLUE_COIN)
+      - data.economy.owned.reduce((sum, id) => sum + SHOP_BOARDS[id].price, 0);
+  }
+  function awardPoints(points, eventId) {
+    if (!Number.isSafeInteger(points) || points <= 0 || !Number.isSafeInteger(data.economy.scorePoints + points)
+      || typeof eventId !== "string" || !eventId || eventId.length > 100
+      || data.economy.events.some(event => event.id === eventId)) return false;
+    data.economy.events.push({ id: eventId, points });
+    data.economy.scorePoints += points;
+    save();
+    return true;
+  }
+  function purchase(id) {
+    if (!Object.prototype.hasOwnProperty.call(SHOP_BOARDS, id) || data.economy.owned.includes(id)
+      || balance() < SHOP_BOARDS[id].price) return false;
+    data.economy.owned.push(id);
+    save();
+    return true;
+  }
+  function equip(id) {
+    if (id !== null && !data.economy.owned.includes(id)) return false;
+    data.economy.equipped = id;
+    save();
+    return true;
+  }
+  return { catchWave, trick, barrel, cleanRide, awardPoints, purchase, equip, get balance() { return balance(); }, get data() { return data; },
     get level() { return levelForXP(data.xp); }, get warning() { return warning; } };
 }

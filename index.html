@@ -73,7 +73,7 @@
     <div class="bottom">
       <div class="mode"><span id="modeIcon">〰</span><div><span class="eyebrow">YOUR SESSION</span><strong id="modeText">PADDLING</strong><span id="hint">Hold W to paddle</span></div></div>
       <div class="meter"><div><span class="eyebrow">WAVE ENERGY</span><span id="energyText">0%</span></div><div class="meter-track"><div id="energyFill"></div></div></div>
-      <div class="score"><span class="eyebrow">SESSION SCORE</span><strong id="score">0</strong><span id="lastTrick">Make it your own.</span></div>
+      <div class="score"><span class="eyebrow">SESSION SCORE</span><strong id="score">0</strong><span id="lastTrick">Make it your own.</span><span id="coinsText">0 BLUE COINS</span></div>
     </div>
   </div>
 
@@ -153,7 +153,7 @@
     <div>
       <span class="eyebrow accent">YOUR EQUIPMENT</span><h2 id="boardTitle">Shape your ride.</h2>
       <canvas id="boardPreview" width="360" height="200" aria-label="Rotatable board preview"></canvas>
-      <small>Drag the board to rotate it.</small>
+      <small>Drag the board to rotate it. Earn 1 Blue Coin per 10 scored points; training and replays do not award coins.</small>
       <div class="board-fields">
         <label>Board <select id="boardType"><option value="shortboard">Shortboard</option><option value="stepup">Step-up</option><option value="gun">Gun</option><option value="fish">Fish</option></select></label>
         <label>Primary <input type="color" id="boardPrimary"></label>
@@ -167,6 +167,7 @@
         <label>Suit panels <input type="color" id="suitPanel"></label>
       </div>
       <p id="boardStats"></p><small id="boardStatus" role="status"></small>
+      <button id="buyBoard" class="secondary-button" hidden>BUY</button>
       <button id="equipBoard" class="primary">EQUIP <span>↗</span></button>
       <button id="closeBoard" class="secondary-button">CANCEL</button>
     </div>

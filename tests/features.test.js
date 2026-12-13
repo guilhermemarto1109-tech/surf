@@ -42,7 +42,8 @@
       assert(board.children.length === BOARD_TYPES[id].fins + 1, `${id}: fin count`);
       board.userData.dispose();
     }
-    assert(new Set(boardLengths.map(value => value.toFixed(2))).size === 4, "Board geometries must differ");
+    assert(new Set(boardLengths.slice(0, 4).map(value => value.toFixed(2))).size === 4, "Legacy board geometries must differ");
+    assert(new Set(boardLengths.slice(4).map(value => value.toFixed(2))).size === 10, "Shop board geometries must differ");
 
     const snapshots = [];
     for (const id of Object.keys(LOCATIONS)) {
