@@ -54,37 +54,43 @@ function createSurfRenderer(canvas) {
     uniforms: { uTime: { value: 0 }, uNormal: { value: normalMap },
       uDeep: { value: new THREE.Color(LOCATIONS[state.location].deep) }, uLit: { value: new THREE.Color(LOCATIONS[state.location].light) },
       uScene: { value: refraction.texture }, uResolution: { value: resolution } },
-    vertexShader: `attribute float foam;
-      varying vec3 vWorld; varying vec3 vNormal; varying float vFoam;
+    vertexShader: `attribute float foam; attribute float thickness;
+      varying vec3 vWorld; varying vec3 vNormal; varying float vFoam; varying float vThickness;
       void main() {
         vec4 world=modelMatrix*vec4(position,1.0);
-        vWorld=world.xyz; vNormal=normalize(mat3(modelMatrix)*normal); vFoam=foam;
+        vWorld=world.xyz; vNormal=normalize(mat3(modelMatrix)*normal); vFoam=foam; vThickness=thickness;
         gl_Position=projectionMatrix*viewMatrix*world;
       }`,
     fragmentShader: `uniform float uTime; uniform sampler2D uNormal; uniform sampler2D uScene; uniform vec2 uResolution; uniform vec3 uDeep; uniform vec3 uLit;
-      varying vec3 vWorld; varying vec3 vNormal; varying float vFoam;
+      varying vec3 vWorld; varying vec3 vNormal; varying float vFoam; varying float vThickness;
       void main() {
         vec2 n1=texture2D(uNormal,vWorld.xz*.035+vec2(uTime*.012,-uTime*.009)).rg*2.0-1.0;
         vec2 n2=texture2D(uNormal,vWorld.xz*.075+vec2(-uTime*.008,uTime*.013)).rg*2.0-1.0;
-        vec3 n=normalize(vNormal+vec3(n1.x+n2.x,0.0,n1.y+n2.y)*.18);
+        vec3 detail=vec3(n1.x+n2.x,0.0,n1.y+n2.y);
+        vec3 n=normalize(vNormal+(detail-vNormal*dot(detail,vNormal))*.18);
         vec3 viewDir=normalize(cameraPosition-vWorld);
         if(dot(n,viewDir)<0.0) n=-n;
-        float fresnel=pow(1.0-max(dot(n,viewDir),0.0),3.0);
+        float fresnel=.02+.98*pow(1.0-max(dot(n,viewDir),0.0),5.0);
         vec3 reflected=reflect(-viewDir,n);
-        vec3 sky=mix(vec3(.42,.68,.69),vec3(.27,.53,.65),smoothstep(-.2,.7,reflected.y));
-        float sun=pow(max(dot(reflected,normalize(vec3(.36,.83,-.42))),0.0),90.0);
+        vec3 sunDir=normalize(vec3(.36,.83,-.42));
+        vec3 sky=mix(vec3(.61,.76,.72),vec3(.27,.53,.65),smoothstep(-.15,.7,reflected.y));
+        float sun=pow(max(dot(reflected,sunDir),0.0),90.0);
+        float glint=pow(max(dot(reflected,sunDir),0.0),350.0);
         float crest=smoothstep(2.4,7.8,vWorld.y);
-        float ripples=.5+.5*sin(vWorld.x*.45+vWorld.z*.32+uTime*1.6);
+        float ripples=.5+.5*sin(vWorld.x*.45+vWorld.z*.32+uTime*1.6+n1.x*2.0);
         vec3 deep=uDeep;
         vec3 lit=uLit;
-        vec3 water=mix(deep,lit,clamp(crest*.65+ripples*.1,0.0,1.0));
-        water=mix(water,sky,.15+fresnel*.42)+vec3(1.0,.90,.70)*sun*.65;
+        float thin=exp(-max(vThickness,0.0)*.7);
+        float backlight=pow(max(dot(-viewDir,sunDir),0.0),2.0)*crest*thin;
+        vec3 water=mix(deep,lit,clamp(crest*.5+ripples*.12+thin*.2,0.0,1.0));
+        water+=lit*backlight*.7;
+        water=mix(water,sky,.1+fresnel*.65)+vec3(1.0,.90,.70)*(sun*.5+glint*.65);
         float foam=clamp(vFoam*(.78+.22*ripples),0.0,.88);
         vec2 screen=gl_FragCoord.xy/uResolution;
         vec2 refractOffset=(n.xz+n1*.15)*.012*(1.0-fresnel);
         vec3 behind=texture2D(uScene,clamp(screen+refractOffset,0.001,0.999)).rgb;
-        float transmission=(.12+.09*(1.0-crest))*(1.0-fresnel)*(1.0-foam);
-        water=mix(water,behind*vec3(.45,.85,.85),transmission);
+        float transmission=.42*thin*(1.0-fresnel)*(1.0-foam);
+        water=mix(water,behind*mix(vec3(.35,.68,.7),vec3(.7,.95,.9),thin),transmission);
         water=mix(water,vec3(.72,.86,.81),foam);
         float fog=smoothstep(90.0,310.0,length(cameraPosition-vWorld));
         water=mix(water,vec3(.47,.67,.67),fog*.75);
@@ -124,6 +130,7 @@ function createSurfRenderer(canvas) {
     const count = (columns + 1) * (rows + 1);
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
     geometry.setAttribute("foam", new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute("thickness", new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
     const indices = [];
     for (let x = 0; x < columns; x++) for (let y = 0; y < rows; y++) {
       const a = x * (rows + 1) + y, b = a + rows + 1;
@@ -138,16 +145,19 @@ function createSurfRenderer(canvas) {
   function writeGrid(grid, sampler) {
     const position = grid.geometry.attributes.position;
     const foam = grid.geometry.attributes.foam;
+    const thickness = grid.geometry.attributes.thickness;
     for (let i = 0; i <= grid.columns; i++) {
       for (let j = 0; j <= grid.rows; j++) {
         const index = i * (grid.rows + 1) + j;
         const point = sampler(i, j);
         position.setXYZ(index, point.x, point.y, point.z);
         foam.setX(index, point.foam || 0);
+        thickness.setX(index, point.thickness === undefined ? 4 : point.thickness);
       }
     }
     position.needsUpdate = true;
     foam.needsUpdate = true;
+    thickness.needsUpdate = true;
     grid.geometry.computeVertexNormals();
   }
   const ocean = grid(90, 90);
@@ -179,7 +189,8 @@ function createSurfRenderer(canvas) {
           distance = lipDistance(t, section);
           y = lipHeight(t, roll, section);
           if (surface === "outer" || (surface === "rim" && j === 1)) {
-            thickness = section.curl * Math.sin(t * Math.PI / 2) * columns[i].thickness;
+            thickness = section.curl * Math.sin(t * Math.PI / 2) * columns[i].thickness
+              * (1 + .3 * Math.sin(Math.PI * t));
             y += thickness;
             distance -= thickness * .3;
           }
@@ -189,8 +200,10 @@ function createSurfRenderer(canvas) {
           y = waveFaceHeight(distance, section);
         }
         const z = center + distance;
-        return { x, z, y: y + waterChop(x, z) * (1 + section.foam),
-          foam: clamp(section.foam * .8 + (lip ? section.curl * smoothstep(.83, 1, t) * .2 : 0), 0, 1) };
+        const opticalThickness = lip ? .3 + columns[i].thickness * (.35 + .65 * Math.sin(t * Math.PI / 2))
+          : 1.4 + Math.max(0, section.height - y) * .38;
+        return { x, z, y: y + waterChop(x, z) * (1 + section.foam), thickness: opticalThickness,
+          foam: clamp(section.foam * .8 + (lip ? section.curl * smoothstep(.72, 1, t) * .27 : 0), 0, 1) };
       };
       writeGrid(wave.face, (i, j) => sample(i, j, "face"));
       writeGrid(wave.lip, (i, j) => sample(i, j, "lip"));
@@ -618,7 +631,7 @@ function createSurfRenderer(canvas) {
       const backward = impact ? (random() * 2 - 1) * 2 : (.5 + random() * 1.8) * strength;
       const vx = -sin * backward + cos * sideways;
       const vz = -cos * backward - sin * sideways;
-      sprayPosition.setXYZ(slot, x, waterHeight(x, z) + .05 + random() * .14, z);
+      sprayPosition.setXYZ(slot, x, (origin.crest ? origin.y : waterHeight(x, z)) + .05 + random() * .14, z);
       particleVelocity[k] = vx;
       particleVelocity[k + 1] = .7 + random() * (2 + strength * 4);
       particleVelocity[k + 2] = vz + WAVE_SPEED;
@@ -648,15 +661,18 @@ function createSurfRenderer(canvas) {
     const index = state.riding ? state.rideWave : nearestWave(state.x, state.z).index;
     const front = peelPosition(index);
     if (waveAge(index) > 0 && Math.abs(front - state.x) < 85) {
-      waveEmitCarry += 24 * dt;
+      waveEmitCarry += (lowQuality ? 15 : 24) * dt;
       const count = Math.floor(waveEmitCarry);
       waveEmitCarry -= count;
       if (count) {
         const direction = waveDirection(index);
-        const section = waveSection(index, front + 4 * direction);
-        const x = direction * Math.max(PEAK_X, front * direction - random() * 5);
-        const z = waveCenter(index, x) + section.reach * .65;
-        emitSpray({ x, z, y: waterHeight(x, z), heading: 0 }, .7, count, 0, true);
+        const x = front + direction * (.5 + random() * 5);
+        const section = waveSection(index, x);
+        const t = .85;
+        const z = waveCenter(index, x) + lipDistance(t, section);
+        const roll = Math.sin(x * .16 - state.time * 1.3 + index);
+        const y = lipHeight(t, roll, section) + waterChop(x, z) * (1 + section.foam);
+        emitSpray({ x, z, y, heading: 0, crest: true }, .7, count, 0, true);
       }
     } else waveEmitCarry = 0;
     for (const splash of boardSplashes) {

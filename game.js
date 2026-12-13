@@ -34,6 +34,9 @@ const boardSplashes = [];
 const passedWaves = new Set();
 const lensEffect = createLensEffect(document.getElementById("lensDrops"));
 const progress = createProgress();
+const scoreSessionId = typeof crypto !== "undefined" && crypto.randomUUID
+  ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+let scoreEvent = 0;
 let cameraDropsEnabled = true, lastLensBarrel = -Infinity;
 const state = {
   started: false, paused: false, thirdPerson: true, sensitivity: "fast", graphicsQuality: "auto", volume: .25, board: { ...DEFAULT_BOARD }, location: "teahupoo", waveSeed: 1109, time: 0, x: 0, z: 0, heading: 0, look: 0,
@@ -166,7 +169,8 @@ function waveSection(index, x) {
   const barrelLength = Math.min(LOCATIONS[state.location].length * (1 + .08 * waveVariation(index, 6)), 4 + age * 5);
   const shoulderStart = Math.max(4, barrelLength - 20);
   height *= 1 - .38 * smoothstep(shoulderStart, barrelLength + 18, gap);
-  const curl = smoothstep(-5, -.8, gap) * (1 - smoothstep(shoulderStart, barrelLength + 8, gap));
+  const curl = smoothstep(0, 1.5, age) * smoothstep(-6, 0, gap)
+    * (1 - smoothstep(shoulderStart, barrelLength + 8, gap));
   return {
     gap,
     foam: (1 - smoothstep(-6, 0, gap)) * smoothstep(-3, 3, x * direction - PEAK_X),
@@ -184,7 +188,7 @@ function waveFaceHeight(distance, section) {
 }
 function lipHeight(t, roll, section) {
   const height = section.height * (1 - .5 * section.foam);
-  return Math.max(.15, height + section.curl * ((1.1 + roll * .18) * Math.sin(Math.PI * t)
+  return Math.max(.15, height + section.curl * ((1.1 + roll * .18) * Math.sin(Math.PI * t) * (1 + .25 * (t - .5))
     - (height - .15) * smoothstep(.6, 1, t)
     + section.exitLift * smoothstep(.7, 1, t)
     - height * .55 * section.closing * smoothstep(.4, .8, t)));
@@ -248,6 +252,7 @@ function notice(text, duration = 2) {
 }
 function addScore(points, label) {
   state.score += points;
+  if (!practice.active && !replay.active) progress.awardPoints(points, `${scoreSessionId}:${++scoreEvent}`);
   progress.trick(label, points, state.time, state.score);
   audioEvent(label === "AERIAL" ? .8 : .45);
   if (label === "BOTTOM TURN") completePractice("bottom");
@@ -404,7 +409,7 @@ function updateBalance(dt) {
   const slowStress = slow * .07;
   const weightStress = weight * .05;
   const stress = (turnStress + highStress + slowStress + weightStress) * (contact ? 1 : .3);
-  const recovery = contact ? (.16 + state.tuck * .09)
+  const recovery = contact ? (.16 + state.tuck * .09) * (board.recovery || 1)
     * (1 - .25 * smoothstep(8, 12.5, speed) * smoothstep(.3, .75, lean)) : 0;
   state.balanceRecovering = stress < recovery;
   if (stress > recovery) {
@@ -514,7 +519,7 @@ function update(dt) {
     const actualTurn = Math.abs(turn);
     state.yawRate = dt > 0 ? turn / dt : 0;
     state.boardLean += ((turnRate > 0 ? clamp(state.yawRate / turnRate, -1, 1) : 0)
-      * (state.tuck > .5 ? BOARD_HANDLING.tuckLean : BOARD_HANDLING.maxLean)
+      * (state.tuck > .5 ? BOARD_HANDLING.tuckLean : BOARD_HANDLING.maxLean) * (board.lean || 1)
       - state.boardLean) * (1 - Math.exp(-dt * BOARD_HANDLING.railResponse));
     if (state.airborne > 0) {
       state.pump.phase = "idle";
@@ -670,7 +675,7 @@ function update(dt) {
     if (state.riding) {
       const crouch = clamp(state.tuck * .8 + Math.abs(state.boardLean) * .22
         + state.pump.compression * .42 + (state.airborne > 0 ? .3 : 0) + .15 * smoothstep(0, 4, state.landingDrag), 0, 1);
-      state.bodyCrouch += (crouch - state.bodyCrouch) * (1 - Math.exp(-dt * BOARD_HANDLING.postureRecovery));
+      state.bodyCrouch += (crouch - state.bodyCrouch) * (1 - Math.exp(-dt * BOARD_HANDLING.postureRecovery * (board.recovery || 1)));
       updateBalance(dt);
       if (state.balanceLimitTime >= .7) wipeout(`LOST BALANCE: ${state.balanceCause}`);
     }
@@ -690,6 +695,7 @@ function update(dt) {
       if (state.barrelTime - state.barrelAward >= 1) {
         state.barrelAward++;
         state.score += 100;
+        if (!practice.active && !replay.active) progress.awardPoints(100, `${scoreSessionId}:${++scoreEvent}`);
         progress.barrel(state.barrelAward, state.score);
         state.lastTrick = `BARREL ${state.barrelAward}s  +100`;
       }
@@ -1400,6 +1406,7 @@ function updateHud() {
   $("energyFill").style.width = `${energy}%`;
   $("energyText").textContent = `${Math.round(energy)}%`;
   $("score").textContent = state.score.toLocaleString();
+  $("coinsText").textContent = `${progress.balance.toLocaleString()} BLUE COINS · ${BOARD_TYPES[state.board.type].label}`;
   $("lastTrick").textContent = state.lastTrick;
   const isBarrel = insideBarrel();
   $("modeText").textContent = state.wipeoutTime > 0 ? "WIPEOUT" : state.returningToLineup ? "PADDLING OUT" : state.airborne ? "IN THE AIR" : isBarrel ? "IN THE BARREL" : state.riding && state.tuck > .5 ? "TUCKED" : state.riding ? "RIDING" : state.duck > .5 ? "DUCK DIVING" : "PADDLING";
@@ -2032,14 +2039,16 @@ try {
   $("boardStatus").textContent = "Surfer appearance could not be loaded.";
 }
 function requiredBoardLevel(board) {
-  return Math.max(BOARD_LEVELS[board.type], board.pattern === "bands" ? 3 : 1,
+  return Math.max(BOARD_LEVELS[board.type] || 1, board.pattern === "bands" ? 3 : 1,
     board.decor === "sun" ? 10 : board.decor === "star" ? 20 : 1);
 }
 try {
   const saved = localStorage.getItem(boardStorageKey);
   if (saved) {
     const config = JSON.parse(saved);
-    if (validBoard(config) && requiredBoardLevel(config) <= progress.level) state.board = config;
+    if (validBoard(config) && requiredBoardLevel(config) <= progress.level
+      && (!SHOP_BOARDS[config.type] || (progress.data.economy.owned.includes(config.type)
+        && progress.data.economy.equipped === config.type))) state.board = config;
     else console.warn("Invalid saved board; using the default board");
   }
 } catch (error) {
@@ -2048,7 +2057,14 @@ try {
 }
 const boardFields = { type: "boardType", primary: "boardPrimary", secondary: "boardSecondary", fins: "boardFins",
   pattern: "boardPattern", finish: "boardFinish", deck: "boardDeck", decor: "boardDecor" };
+for (const [id, entry] of Object.entries(SHOP_BOARDS)) {
+  const option = document.createElement("option");
+  option.value = id;
+  option.textContent = `${entry.label} · ${entry.stars}★ · ${entry.price} coins`;
+  $("boardType").appendChild(option);
+}
 let boardPreview = null, previewModel = null, previewAngle = .45, previewDrag = null, boardWasPaused = false;
+let previewFrame = null, previewTime = null;
 function boardDraft() {
   return Object.fromEntries(Object.entries(boardFields).map(([key, id]) => [key, $(id).value]));
 }
@@ -2056,11 +2072,19 @@ function renderBoardPreview() {
   const draft = boardDraft();
   if (!validBoard(draft)) return;
   const requiredLevel = requiredBoardLevel(draft);
-  const locked = progress.level < requiredLevel;
+  const item = SHOP_BOARDS[draft.type];
+  const owned = !item || progress.data.economy.owned.includes(draft.type);
+  const locked = progress.level < requiredLevel || !owned;
   $("equipBoard").disabled = locked;
-  $("boardStatus").textContent = locked ? `Unlocks at level ${requiredLevel}.` : "Unlocked";
+  $("buyBoard").hidden = !item || owned;
+  $("buyBoard").disabled = !item || owned || progress.balance < item.price;
+  $("buyBoard").textContent = item ? `BUY · ${item.price} BLUE COINS` : "BUY";
+  $("boardStatus").textContent = progress.level < requiredLevel ? `Customisation unlocks at level ${requiredLevel}.`
+    : item && !owned ? `${progress.balance} BLUE COINS available.` : "Owned";
   const board = BOARD_TYPES[draft.type];
-  $("boardStats").textContent = `Speed ${board.speed} · Turn ${Math.round(board.turn * 100)}% · Stability ${Math.round(board.stability * 100)}% · Pump ${Math.round(board.pump * 100)}%`;
+  $("boardStats").textContent = item
+    ? `Speed ${item.stats[0]}/10 · Acceleration ${item.stats[1]}/10 · Turns ${item.stats[2]}/10 · Stability ${item.stats[3]}/10 · Pumping ${item.stats[4]}/10`
+    : `Speed ${board.speed} · Turn ${Math.round(board.turn * 100)}% · Stability ${Math.round(board.stability * 100)}% · Pump ${Math.round(board.pump * 100)}%`;
   if (!boardPreview) return;
   if (previewModel) { boardPreview.scene.remove(previewModel); previewModel.userData.dispose(); }
   previewModel = makeBoard(draft);
@@ -2070,6 +2094,9 @@ function renderBoardPreview() {
 }
 function closeBoardMenu() {
   $("boardMenu").hidden = true;
+  if (previewFrame !== null) cancelAnimationFrame(previewFrame);
+  previewFrame = null;
+  previewTime = null;
   if (previewModel) { previewModel.userData.dispose(); previewModel = null; }
   if (boardPreview) { boardPreview.renderer.dispose(); boardPreview = null; }
   const oldCanvas = $("boardPreview");
@@ -2100,12 +2127,34 @@ $("boardsButton").addEventListener("click", () => {
     camera.position.set(2.2, 3.5, 2.2); camera.lookAt(0, 0, 0);
     boardPreview = { renderer, scene, camera };
     renderBoardPreview();
+    const animatePreview = timestamp => {
+      if (!boardPreview) return;
+      if (previewTime !== null && previewModel && previewDrag === null) {
+        previewAngle += Math.min((timestamp - previewTime) / 1000, .1) * .35;
+        previewModel.rotation.y = previewAngle;
+        boardPreview.renderer.render(boardPreview.scene, boardPreview.camera);
+      }
+      previewTime = timestamp;
+      previewFrame = requestAnimationFrame(animatePreview);
+    };
+    previewFrame = requestAnimationFrame(animatePreview);
   } catch (error) {
     console.error("Board preview unavailable", error);
     $("boardStatus").textContent = "3D preview unavailable; you can still equip a board.";
   }
 });
 for (const id of Object.values(boardFields)) $(id).addEventListener("input", renderBoardPreview);
+$("boardType").addEventListener("change", () => {
+  const item = SHOP_BOARDS[$("boardType").value];
+  if (item) { $("boardPrimary").value = item.color; renderBoardPreview(); }
+});
+$("buyBoard").addEventListener("click", () => {
+  if (!progress.purchase($("boardType").value)) {
+    $("boardStatus").textContent = "Purchase unavailable.";
+    return;
+  }
+  renderBoardPreview();
+});
 function attachBoardPreviewHandlers(element) {
   element.addEventListener("pointerdown", event => { previewDrag = event.clientX; element.setPointerCapture(event.pointerId); });
   element.addEventListener("pointermove", event => {
@@ -2123,6 +2172,10 @@ $("equipBoard").addEventListener("click", () => {
   if (!validBoard(draft)) { $("boardStatus").textContent = "Invalid board selection."; return; }
   const requiredLevel = requiredBoardLevel(draft);
   if (progress.level < requiredLevel) { $("boardStatus").textContent = "This board or customisation is locked."; return; }
+  if (!progress.equip(SHOP_BOARDS[draft.type] ? draft.type : null)) {
+    $("boardStatus").textContent = "Purchase this board before equipping it.";
+    return;
+  }
   state.board = draft;
   surferStyle = { color: $("suitColor").value, panel: $("suitPanel").value };
   replay.frames.length = 0;

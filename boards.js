@@ -6,6 +6,30 @@ const BOARD_TYPES = {
   gun: { label: "Gun", length: 3.35, width: .26, tail: .04, nose: .4, rocker: .08, thickness: .06, fins: 3, acceleration: .9, speed: 13.5, turn: .73, stability: 1.3, aerial: .75, pump: .8 },
   fish: { label: "Fish", length: 2.15, width: .36, tail: .19, nose: .8, rocker: .06, thickness: .055, fins: 2, acceleration: 1.12, speed: 11.8, turn: 1.07, stability: .88, aerial: .88, pump: 1.12 }
 };
+const SHOP_BOARDS = {
+  beginner: { label: "BEGINNER", stars: 1, price: 0, stats: [3, 3, 4, 7, 3], color: "#e7d8b5" },
+  flow: { label: "FLOW", stars: 2, price: 150, stats: [4, 4, 5, 7, 4], color: "#7bb8ab" },
+  reef: { label: "REEF", stars: 3, price: 350, stats: [5, 5, 6, 6, 5], color: "#3d8b83" },
+  carver: { label: "CARVER", stars: 4, price: 600, stats: [5, 6, 8, 5, 6], color: "#e2a35d" },
+  turbo: { label: "TURBO", stars: 5, price: 1000, stats: [8, 8, 6, 5, 7], color: "#d4775d" },
+  barrel_master: { label: "BARREL MASTER", stars: 6, price: 1600, stats: [8, 7, 7, 8, 7], color: "#347a99" },
+  air_pro: { label: "AIR PRO", stars: 7, price: 2500, stats: [8, 9, 9, 5, 8], color: "#d8ca83" },
+  elite: { label: "ELITE", stars: 8, price: 4000, stats: [9, 9, 9, 7, 9], color: "#7f8db8" },
+  legend: { label: "LEGEND", stars: 9, price: 6500, stats: [10, 9, 9, 8, 9], color: "#b490ae" },
+  blue_hour_pro: { label: "BLUE HOUR PRO", stars: 10, price: 10000, stats: [10, 10, 10, 9, 10], color: "#2b596e" }
+};
+Object.entries(SHOP_BOARDS).forEach(([id, entry], index) => {
+  const [speed, acceleration, turn, stability, pump] = entry.stats;
+  BOARD_TYPES[id] = {
+    label: entry.label, length: 2.85 - index * .055, width: .34 - index * .005,
+    tail: .15 - index * .008, nose: .75 - index * .025, rocker: .08 + index * .003,
+    thickness: .055 - index * .0007, fins: index % 3 === 0 ? 2 : 3,
+    speed: 10.4 + speed * .35, acceleration: .75 + acceleration * .05,
+    turn: .68 + turn * .055, stability: .7 + stability * .055,
+    aerial: .7 + (turn + acceleration) * .025, pump: .7 + pump * .06,
+    lean: .8 + turn * .025, recovery: .8 + stability * .035
+  };
+});
 const DEFAULT_BOARD = { type: "shortboard", primary: "#ecead9", secondary: "#314e50", fins: "#496b6d", pattern: "stripe", finish: "gloss", deck: "pad", decor: "none" };
 function validBoard(value) {
   if (!value || typeof value !== "object" || !Object.hasOwnProperty.call(BOARD_TYPES, value.type)) return false;
