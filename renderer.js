@@ -271,6 +271,7 @@ function createSurfRenderer(canvas) {
   const arms = Array.from({ length: 2 }, () => [limb(suit), limb(skin), ball(skin, .04, .045, .045)]);
   const legs = Array.from({ length: 2 }, () => [limb(suit), limb(suitDark), ball(suitDark, .075, .075, .075), limb(skin)]);
   let rig = null;
+  const fullBodyMeshes = [], povLegMeshes = [];
   canvas.dataset.surferModel = "loading";
   function modelError(error) {
     canvas.dataset.surferModel = "failed";
@@ -310,8 +311,43 @@ function createSurfRenderer(canvas) {
           mesh.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
           mesh.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: 0, side: THREE.DoubleSide });
           mesh.frustumCulled = false;
+          fullBodyMeshes.push(mesh);
         });
         if (!skinned) throw new Error("Surfer asset has no skinned mesh");
+        for (const mesh of fullBodyMeshes) {
+          const geometry = new THREE.BufferGeometry();
+          for (const [name, attribute] of Object.entries(mesh.geometry.attributes)) geometry.setAttribute(name, attribute);
+          const position = geometry.attributes.position;
+          const skinIndex = geometry.attributes.skinIndex, skinWeight = geometry.attributes.skinWeight;
+          const lowerBones = new Set(mesh.skeleton.bones.map((bone, index) =>
+            /^(pelvis|thigh_|calf_|foot_|ball_)/.test(bone.name) ? index : -1));
+          function lowerVertex(index) {
+            let weight = 0;
+            for (let component = 0; component < 4; component++) {
+              if (lowerBones.has(skinIndex.getComponent(index, component))) weight += skinWeight.getComponent(index, component);
+            }
+            return weight > .5 && position.getY(index) <= 1.02;
+          }
+          const source = mesh.geometry.index;
+          const indices = [];
+          const count = source ? source.count : position.count;
+          for (let i = 0; i + 2 < count; i += 3) {
+            const a = source ? source.getX(i) : i;
+            const b = source ? source.getX(i + 1) : i + 1;
+            const c = source ? source.getX(i + 2) : i + 2;
+            if (lowerVertex(a) && lowerVertex(b) && lowerVertex(c)) indices.push(a, b, c);
+          }
+          geometry.setIndex(indices);
+          const lower = new THREE.SkinnedMesh(geometry, mesh.material);
+          lower.userData.povLegs = true;
+          lower.position.copy(mesh.position);
+          lower.quaternion.copy(mesh.quaternion);
+          lower.scale.copy(mesh.scale);
+          lower.bind(mesh.skeleton, mesh.bindMatrix);
+          lower.frustumCulled = false;
+          mesh.parent.add(lower);
+          povLegMeshes.push(lower);
+        }
         modelRoot.add(gltf.scene);
         modelRoot.rotation.y = Math.PI / 2;
         rig = { bones, bind: Object.fromEntries(names.map(name => [name, bones[name].quaternion.clone()])) };
@@ -420,7 +456,7 @@ function createSurfRenderer(canvas) {
         .12 - .12 * Math.sin(Math.PI * t), -.49 * (1 - t) + tail * t);
     }
     leashPositions.needsUpdate = true;
-    body.visible = state.thirdPerson;
+    body.visible = state.thirdPerson || state.riding;
     const flightFlex = state.airborne > 0
       ? .22 * smoothstep(.5, 5, -state.airVelocity) - .12 * smoothstep(.5, 4, state.airVelocity) : 0;
     const targetCrouch = state.riding
@@ -449,6 +485,10 @@ function createSurfRenderer(canvas) {
     const shoulders = [-turn * .08 + wobble, shoulderHeight, state.riding ? .10 + weight * 1.5 : .48];
     modelRoot.visible = !!rig;
     fallbackBody.visible = !rig;
+    for (const mesh of fullBodyMeshes) mesh.visible = state.thirdPerson;
+    for (const mesh of povLegMeshes) mesh.visible = !state.thirdPerson && state.riding;
+    torso.visible = hips.visible = head.visible = hairCap.visible = state.thirdPerson;
+    for (const arm of arms) for (const part of arm) part.visible = state.thirdPerson;
     poseModel(crouch, turn, weight, wobble);
     if (!fallbackBody.visible) return;
     placeLimb(torso, hip, shoulders, .16);
@@ -623,7 +663,7 @@ function createSurfRenderer(canvas) {
     for (let i = 0; i < count; i++) {
       const slot = particleCursor++ % particleLimit, k = slot * 3;
       const spread = random(), mist = random() < .28;
-      const side = -sideSign * (.14 + random() * .15);
+      const side = -sideSign * (.23 + random() * .08);
       const back = impact ? (random() - .5) * .5 : .6 + random() * .4;
       const x = origin.x - sin * back + cos * side;
       const z = origin.z - cos * back - sin * side;
@@ -656,7 +696,7 @@ function createSurfRenderer(canvas) {
       const count = Math.floor(emitCarry);
       emitCarry -= count;
       if (count) emitSpray({ x: state.x, z: state.z, y: waterHeight(state.x, state.z),
-        heading: state.heading }, strength, count, Math.sign(state.yawRate), false);
+        heading: state.heading }, strength, count, Math.sign(state.yawRate || state.boardLean), false);
     } else emitCarry = 0;
     const index = state.riding ? state.rideWave : nearestWave(state.x, state.z).index;
     const front = peelPosition(index);
@@ -704,7 +744,8 @@ function createSurfRenderer(canvas) {
       } else {
         sprayPosition.setXYZ(i, x, y, z);
         const distance = Math.hypot(x - camera.position.x, z - camera.position.z);
-        sprayOpacity.setX(i, distance < 95 ? particleBaseOpacity[i] * Math.min(1, age * 12) * (1 - age / life) : 0);
+        const nearFade = state.thirdPerson ? 1 : smoothstep(.3, 1.4, distance);
+        sprayOpacity.setX(i, distance < 95 ? particleBaseOpacity[i] * Math.min(1, age * 12) * (1 - age / life) * nearFade : 0);
       }
     }
     sprayPosition.needsUpdate = true;
@@ -713,6 +754,8 @@ function createSurfRenderer(canvas) {
     sprayKind.needsUpdate = true;
     sprayMaterial.uniforms.uFocal.value = state.height * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   }
+  const eyeWorld = new THREE.Vector3();
+  let eyeOffsetX = 0, eyeOffsetY = 0, eyeOffsetZ = 0, eyeTime = null, cameraTilt = 0;
   return {
     setLocation,
     setQuality(quality) {
@@ -734,7 +777,7 @@ function createSurfRenderer(canvas) {
     setSurferStyle(style) {
       suit.color.set(style.color); suitDark.color.set(style.panel);
       modelRoot.traverse(mesh => {
-        if (!mesh.isSkinnedMesh) return;
+        if (!mesh.isSkinnedMesh || mesh.userData.povLegs) return;
         const positions = mesh.geometry.attributes.position, colors = mesh.geometry.attributes.color;
         const wetsuit = new THREE.Color(style.color), panel = new THREE.Color(style.panel);
         const skinColor = new THREE.Color("#bb8a70"), hairColor = new THREE.Color("#493c32");
@@ -757,6 +800,29 @@ function createSurfRenderer(canvas) {
       camera.updateProjectionMatrix();
     },
     render(view) {
+      updateRider();
+      const dt = eyeTime === null ? 0 : clamp(state.time - eyeTime, 0, .05);
+      eyeTime = state.time;
+      if (!state.thirdPerson && state.riding && state.wipeoutTime <= 0 && rig) {
+        rig.bones.head.getWorldPosition(eyeWorld);
+        const blend = 1 - Math.exp(-dt * 10);
+        const dx = clamp(eyeWorld.x - state.x, -.3, .3);
+        const dz = clamp(eyeWorld.z - state.z, -.3, .3);
+        eyeOffsetX += (dx - eyeOffsetX) * blend;
+        eyeOffsetZ += (dz - eyeOffsetZ) * blend;
+        eyeOffsetY += (clamp(eyeWorld.y - view.y, -.2, .2) - eyeOffsetY) * blend;
+        const x = view.x + eyeOffsetX, z = view.z + eyeOffsetZ;
+        const inBarrel = insideBarrel();
+        const roof = inBarrel ? cameraBarrelRoof(x, z) : null;
+        if (!inBarrel || (roof !== null && roof > waterHeight(x, z) + .4)) {
+          view.x = x; view.z = z;
+          const floor = waterHeight(x, z) + .22;
+          view.y = Math.max(floor, view.y + eyeOffsetY);
+          if (roof !== null) view.y = Math.min(view.y, roof - .15);
+        }
+      } else {
+        eyeOffsetX = eyeOffsetY = eyeOffsetZ = 0;
+      }
       camera.position.set(view.x, view.y, view.z);
       const submerged = clamp((waterHeight(view.x, view.z) - view.y) / 1.2, 0, 1);
       ambient.intensity = 2 - submerged * .35;
@@ -765,9 +831,12 @@ function createSurfRenderer(canvas) {
       camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(state.height / (2 * view.focal)));
       camera.updateProjectionMatrix();
       camera.lookAt(view.x + Math.sin(view.angle), view.y - (state.height * .5 - view.horizon) / view.focal, view.z + Math.cos(view.angle));
+      const tiltTarget = state.riding && state.wipeoutTime <= 0
+        ? clamp(-state.boardRoll * .14 - state.yawRate * .025, -.1, .1) * (state.reducedCameraTilt ? .25 : 1) : 0;
+      cameraTilt += (tiltTarget - cameraTilt) * (1 - Math.exp(-dt * 6));
+      camera.rotateZ(cameraTilt);
       sky.position.copy(camera.position);
       updateWater();
-      updateRider();
       updateBubbles();
       updateWake();
       updateSpray();
