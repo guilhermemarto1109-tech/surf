@@ -39,7 +39,7 @@ const scoreSessionId = typeof crypto !== "undefined" && crypto.randomUUID
 let scoreEvent = 0;
 let cameraDropsEnabled = true, lastLensBarrel = -Infinity;
 const state = {
-  started: false, paused: false, thirdPerson: true, sensitivity: "fast", graphicsQuality: "auto", volume: .25, board: { ...DEFAULT_BOARD }, location: "teahupoo", waveSeed: 1109, time: 0, x: 0, z: 0, heading: 0, look: 0,
+  started: false, paused: false, thirdPerson: true, reducedCameraTilt: false, sensitivity: "fast", graphicsQuality: "auto", volume: .25, board: { ...DEFAULT_BOARD }, location: "teahupoo", waveSeed: 1109, time: 0, x: 0, z: 0, heading: 0, look: 0, lookPitch: 0,
   speed: 0, riding: false, rideWave: 0, rideTime: 0, airborne: 0, boardWorldSpeed: 0,
   airHeight: 0, airVelocity: 0, airXVelocity: 0, airZVelocity: 0, airStartHeading: 0,
   duck: 0, duckDepth: 0, duckPitch: 0, washRemaining: 0, tuck: 0, barrelView: 0, score: 0, barrelTime: 0, barrelAward: 0, trickCooldown: 0,
@@ -53,7 +53,7 @@ const state = {
   bottomCharge: 0, bottomTurn: 0, bottomAwarded: false,
   crestTurn: 0, crestApproach: 0, shoulderReady: false, cutbackStart: null, snapSpray: 0, snapOrigin: null,
   wipeoutTime: 0, returningToLineup: false, returnZ: 0,
-  dragX: null, width: 0, height: 0, dpr: 1
+  dragX: null, dragY: null, width: 0, height: 0, dpr: 1
 };
 const heat = { active: false, remaining: 0, scores: [], waveStart: null };
 const heatRecordKey = "blue-hour-heat-record";
@@ -492,6 +492,9 @@ function update(dt) {
   if (keys.has("ArrowLeft")) state.look -= dt * 1.5;
   if (keys.has("ArrowRight")) state.look += dt * 1.5;
   state.look = clamp(state.look, -Math.PI, Math.PI);
+  if (keys.has("ArrowUp")) state.lookPitch -= dt;
+  if (keys.has("ArrowDown")) state.lookPitch += dt;
+  state.lookPitch = clamp(state.lookPitch, -.6, 1.05);
   const steering = (keys.has("KeyA") ? 1 : 0) - (keys.has("KeyD") ? 1 : 0);
   const isDucking = keys.has("ShiftLeft") || keys.has("ShiftRight");
   state.duck += ((isDucking && !state.riding && state.wipeoutTime <= 0 && state.washRemaining < .1 ? 1 : 0) - state.duck) * (1 - Math.exp(-dt * 5));
@@ -1563,6 +1566,8 @@ function makeCamera(dt) {
     horizon: state.height * .44,
     focal: Math.min(state.width * .7, state.height * .9) * (1 - state.tuck * .22) * (1 - airFrame * .08)
   };
+  const pitch = clamp((state.lookPitch || 0) + (!state.thirdPerson && state.riding ? .2 : 0), -.6, 1.15);
+  camera.horizon -= Math.tan(pitch) * camera.focal;
   if (!state.thirdPerson || state.wipeoutTime > 0) {
     cameraRig = null;
     return camera;
@@ -1783,7 +1788,7 @@ window.addEventListener("resize", resize);
 window.addEventListener("blur", () => keys.clear());
 window.addEventListener("keydown", event => {
   if (!state.started || state.paused || replay.active) return;
-  if (["Space", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"].includes(event.code)) event.preventDefault();
+  if (["Space", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "ShiftLeft", "ShiftRight"].includes(event.code)) event.preventDefault();
   keys.add(event.code);
   if (event.repeat) return;
   if (event.code === "Space") popUp();
@@ -1792,14 +1797,16 @@ window.addEventListener("keydown", event => {
   if (event.code === "KeyG") setCameraDrops(!cameraDropsEnabled, true);
 });
 window.addEventListener("keyup", event => keys.delete(event.code));
-canvas.addEventListener("pointerdown", event => { state.dragX = event.clientX; canvas.setPointerCapture(event.pointerId); });
+canvas.addEventListener("pointerdown", event => { state.dragX = event.clientX; state.dragY = event.clientY; canvas.setPointerCapture(event.pointerId); });
 canvas.addEventListener("pointermove", event => {
   if (state.dragX === null) return;
   state.look = clamp(state.look + (event.clientX - state.dragX) * .004, -Math.PI, Math.PI);
+  state.lookPitch = clamp(state.lookPitch + (event.clientY - state.dragY) * .004, -.6, 1.05);
   state.dragX = event.clientX;
+  state.dragY = event.clientY;
 });
-canvas.addEventListener("pointerup", () => { state.dragX = null; });
-canvas.addEventListener("pointercancel", () => { state.dragX = null; });
+canvas.addEventListener("pointerup", () => { state.dragX = null; state.dragY = null; });
+canvas.addEventListener("pointercancel", () => { state.dragX = null; state.dragY = null; });
 $("startButton").addEventListener("click", start);
 $("heatButton").addEventListener("click", () => {
   practice.active = false; $("practiceHud").hidden = true;
@@ -1849,6 +1856,7 @@ const sensitivityStorageKey = "blue-hour-steering-sensitivity";
 const cameraDropsStorageKey = "blue-hour-camera-drops";
 const graphicsStorageKey = "blue-hour-graphics";
 const cameraStorageKey = "blue-hour-camera";
+const cameraTiltStorageKey = "blue-hour-reduced-camera-tilt";
 const volumeStorageKey = "blue-hour-volume";
 const soundEffectsStorageKey = "blue-hour-sound-effects";
 const fpsStorageKey = "blue-hour-show-fps";
@@ -1866,6 +1874,7 @@ try {
   if (["auto", "low", "high"].includes(graphics)) state.graphicsQuality = graphics;
   const camera = localStorage.getItem(cameraStorageKey);
   if (["first", "third"].includes(camera)) state.thirdPerson = camera === "third";
+  state.reducedCameraTilt = localStorage.getItem(cameraTiltStorageKey) === "on";
   const volume = localStorage.getItem(volumeStorageKey);
   if (volume !== null && Number.isFinite(Number(volume)) && Number(volume) >= 0 && Number(volume) <= 1) state.volume = Number(volume);
   soundEffectsEnabled = localStorage.getItem(soundEffectsStorageKey) !== "off";
@@ -1890,6 +1899,7 @@ $("cameraDrops").checked = cameraDropsEnabled;
 $("cameraDrops").addEventListener("change", event => setCameraDrops(event.target.checked));
 $("graphicsQuality").value = state.graphicsQuality;
 $("cameraPreference").value = state.thirdPerson ? "third" : "first";
+$("reducedCameraTilt").checked = state.reducedCameraTilt;
 $("volume").value = state.volume;
 $("soundEffects").checked = soundEffectsEnabled;
 $("showFps").checked = showFps;
@@ -1912,6 +1922,10 @@ $("graphicsQuality").addEventListener("change", event => {
   saveSetting(graphicsStorageKey, value);
 });
 $("cameraPreference").addEventListener("change", event => setCameraPreference(event.target.value === "third"));
+$("reducedCameraTilt").addEventListener("change", event => {
+  state.reducedCameraTilt = event.target.checked;
+  saveSetting(cameraTiltStorageKey, state.reducedCameraTilt ? "on" : "off");
+});
 let oceanAudio = null;
 let lastAudioUpdate = 0;
 function startOceanAudio() {

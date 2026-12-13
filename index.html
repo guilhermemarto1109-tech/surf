@@ -122,7 +122,7 @@
       <p>While paddling, hold <kbd>SHIFT</kbd> before a wave reaches you and release it to resurface. A wave caught without enough depth pushes you back.</p>
       <p>Watch the balance meter. Ease off sharp turns and tuck to recover; hard landings reduce stability.</p>
       <p>The whitewater follows you along the wave. Steer away from it to stay ahead; after a wipeout, paddle back out before using <kbd>R</kbd>.</p>
-      <p><kbd>B</kbd> look back · <kbd>V</kbd> switch camera · <kbd>G</kbd> camera droplets · <kbd>←</kbd> <kbd>→</kbd> look around · <kbd>R</kbd> returns to the lineup.</p>
+      <p><kbd>B</kbd> look back · <kbd>V</kbd> switch camera · <kbd>G</kbd> camera droplets · arrow keys or drag to look around · <kbd>R</kbd> returns to the lineup.</p>
       <button id="closeHelp" class="primary">BACK TO THE WATER <span>↗</span></button>
     </div>
   </section>
@@ -141,6 +141,7 @@
       <select id="graphicsQuality"><option value="auto">Automatic</option><option value="low">Low</option><option value="high">High</option></select>
       <label for="cameraPreference">Camera</label>
       <select id="cameraPreference"><option value="third">Third person</option><option value="first">First person</option></select>
+      <label class="toggle-setting"><input id="reducedCameraTilt" type="checkbox"> Reduce camera tilt</label>
       <label for="volume">Ocean volume</label><input id="volume" type="range" min="0" max="1" step=".05" value=".25">
       <label class="toggle-setting"><input id="soundEffects" type="checkbox" checked> Sound effects</label>
       <label class="toggle-setting"><input id="showFps" type="checkbox"> Show FPS</label>
